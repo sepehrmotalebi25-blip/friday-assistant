@@ -1,0 +1,61 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Environments
+.venv/
+venv/
+
+# Build output
+build/Friday/
+dist/
+*.spec.bak
+
+# Local data - never commit
+logs/
+settings.json
+personality.json
+credentials.dat
+*.part
+
+# Models and voices (downloaded on demand, never bundled)
+models/
+Assets/
+*.onnx
+*.bin
+
+# Python environments
+.venv/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# AI models and weights
+*.onnx
+*.bin
+*.pt
+*.pth
+*.safetensors
+*.gguf
+*.model
+
+# Build files
+build/
+dist/
+*.spec
+*.exe
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+
+# Logs and temporary files
+*.log
+*.tmp
+.cache/

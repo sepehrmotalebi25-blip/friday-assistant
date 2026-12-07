@@ -1,0 +1,15 @@
+# Friday runtime dependencies.
+# Install with:
+#     python -m pip install -r requirements.txt
+#
+# The versions below are minimums that work with Python 3.11-3.13 on
+# Windows 10 22H2 and Windows 11. PySide6 is required; psutil and pywin32 are
+# optional (Friday falls back to the Win32 API when they are missing).
+
+PySide6>=6.7,<7          # interface, tray, settings
+faster-whisper>=1.0      # speech recognition (CTranslate2 backend)
+sounddevice>=0.4.6       # microphone capture
+numpy>=1.26              # audio buffers and Whisper input
+psutil>=5.9              # CPU/RAM/battery metrics (optional)
+pywin32>=306             # Windows helpers (optional)
+# These packages can also be installed from Settings -> INSTALL NEEDED.
