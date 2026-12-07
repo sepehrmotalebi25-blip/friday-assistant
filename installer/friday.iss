@@ -3,7 +3,7 @@
 ; Installs per user by default, so no administrator prompt is needed.
 
 #define MyAppName "F.R.I.D.A.Y."
-#define MyAppVersion "1.0.1"
+#define MyAppVersion "1.0.5"
 #define MyAppPublisher "Friday"
 #define MyAppExeName "Friday.exe"
 
@@ -36,6 +36,7 @@ Name: "startup"; Description: "Start Friday when I sign in"; GroupDescription: "
 
 [Files]
 Source: "..\dist\Friday\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\licenses\PIPER-COPYING.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\F.R.I.D.A.Y."; Filename: "{app}\{#MyAppExeName}"

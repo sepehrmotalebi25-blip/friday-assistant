@@ -572,25 +572,19 @@ class SettingsDialog(QDialog):
     def _voice_tab(self) -> QWidget:
         tab = _Tab()
         all_installed = discovery.discover_whisper_models(self.settings_data)
-        installed = {
-            model_id: path for model_id, path in all_installed.items()
-            if discovery.is_english_only(model_id)
-        }
-        choices = [("(choose an installed English model)", "")]
+        installed = dict(all_installed)
+        choices = [("(choose an installed Whisper model)", "")]
         for model_id in sorted(installed):
-            choices.append((f"{model_id} · English input — {installed[model_id]}", model_id))
+            mode = "English only" if discovery.is_english_only(model_id) else "Multilingual · auto-detect"
+            choices.append((f"{model_id} · {mode} — {installed[model_id]}", model_id))
         current = self.settings_data.get_str("speech.stt_model_id", "small.en")
         if current and current not in installed:
-            if not discovery.is_english_only(current):
-                reason = "not allowed — select an English-only .en checkpoint"
-            else:
-                reason = "not found on disk"
-            choices.append((f"{current} ({reason})", current))
+            choices.append((f"{current} (not found on disk)", current))
         self.stt_model = _combo(choices, current)
         tab.add(
             "Recognition model",
             self.stt_model,
-            "MICROPHONE INPUT: ENGLISH ONLY. Only English-only Whisper checkpoints ending in .en can be selected. Choose tiny.en for older CPUs, base.en for a balance, or small.en for higher accuracy. Persian is reserved for typed chat and spoken replies.",
+            "English-only .en models listen for English. Multilingual Tiny, Base and Small models can automatically detect spoken Persian or English. Base is a good starting point; Small is more accurate but slower and uses more memory.",
         )
 
         path_row = QWidget()
@@ -636,7 +630,7 @@ class SettingsDialog(QDialog):
         tab.add(
             "Speech engine",
             self.tts_engine,
-            "Language-matched output: Persian replies use the selected Piper voice (Amir); English replies use the selected Windows voice. This does not change the English-only microphone input.",
+            "Language-matched output: Persian replies use the selected Piper voice (Amir); English replies use the selected Windows voice. Microphone language depends on the selected Whisper checkpoint.",
         )
 
         self.sapi_voice = _combo([("(loading voices…)", "")], self.settings_data.get_str("tts.sapi_voice"))
@@ -704,9 +698,13 @@ class SettingsDialog(QDialog):
                 self.sapi_voice.setCurrentIndex(index)
             piper_exe = discovery.find_piper_executable(self.settings_data)
             piper_status = (
-                f"Piper engine found ({piper_exe.name})."
-                if piper_exe is not None
-                else "Piper engine missing — install it from Install Needed."
+                "Piper Python engine ready."
+                if discovery.has_piper_runtime()
+                else (
+                    f"Legacy Piper engine found ({piper_exe.name})."
+                    if piper_exe is not None
+                    else "Piper engine missing — install it from Install Needed."
+                )
             )
             self.speech_note.setText(
                 f"INPUT: ENGLISH ONLY. Typed chat: English or Persian. OUTPUT: language-matched. "
@@ -1006,7 +1004,7 @@ class SettingsDialog(QDialog):
             </table>
             <p style="color:#8b9aa7;">Third-party components: faster-whisper (MIT), CTranslate2 (MIT),
             PySide6 (LGPL-3.0), psutil (BSD-3), sounddevice (MIT), numpy (BSD-3), pywin32 (PSF),
-            Piper (MIT, with GPL-3.0 espeak-ng data), openWakeWord (Apache-2.0).
+            Piper piper-tts 1.9.0 (GPL-3.0-or-later), openWakeWord (Apache-2.0).
             Speech models and voices are downloaded separately and keep their own licences.</p>
             """
         )

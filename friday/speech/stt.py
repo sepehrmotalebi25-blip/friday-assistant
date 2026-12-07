@@ -185,8 +185,13 @@ class Transcriber:
         return not self.model_path.name.lower().endswith(".en")
 
     def _pick_language(self, model, audio) -> str | None:
-        """Force English recognition; never auto-detect a spoken Persian input."""
-        return "en"
+        """Use the requested language, or auto-detect it for multilingual models."""
+        selected = (self.language or "auto").strip().lower()
+        if selected in ("", "auto"):
+            return None
+        if is_english_only_model(self.model_path):
+            return "en"
+        return selected
 
     def transcribe(self, samples, sample_rate: int = WHISPER_RATE) -> Transcription:
         _ensure_imports()

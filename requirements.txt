@@ -13,3 +13,4 @@ numpy>=1.26              # audio buffers and Whisper input
 psutil>=5.9              # CPU/RAM/battery metrics (optional)
 pywin32>=306             # Windows helpers (optional)
 # These packages can also be installed from Settings -> INSTALL NEEDED.
+piper-tts==1.9.0

@@ -140,7 +140,7 @@ class ComponentRow(QFrame):
             self._remove.setVisible(self.kind not in ("instructions", "link", "ollama_model", "pip"))
             model_id = str(item.get("model_id") or "")
             selectable = item.get("category") == "tts_voice" or (
-                item.get("category") == "stt" and discovery.is_english_only(model_id)
+                item.get("category") == "stt"
             )
             self._select.setVisible(selectable)
             path = item.get("path") or ""
@@ -184,7 +184,7 @@ class ComponentRow(QFrame):
             self._remove.setVisible(False)
         model_id = str(item.get("model_id") or "")
         selectable = item.get("category") == "tts_voice" or (
-            item.get("category") == "stt" and discovery.is_english_only(model_id)
+            item.get("category") == "stt"
         )
         self._select.setVisible(installed and selectable)
         self._page.setVisible(bool(self._homepage) and self.kind != "files")
@@ -333,16 +333,13 @@ class DownloadsView(QWidget):
         if item is None:
             return
         if item["category"] == "stt" and item.get("model_id"):
-            if not discovery.is_english_only(str(item["model_id"])):
-                self._on_message(
-                    "This build accepts English-only Whisper checkpoints (.en) for microphone input. "
-                    "Persian remains available in typed chat and spoken replies."
-                )
-                return
-            self.settings.set("speech.stt_model_id", item["model_id"], save=True)
+            model_id = str(item["model_id"])
+            english_only = discovery.is_english_only(model_id)
+            self.settings.set("speech.stt_model_id", model_id, save=True)
             self.settings.set("speech.stt_model_path", "", save=True)
+            mode = "English-only input" if english_only else "automatic language detection for Persian and English"
             self._on_message(
-                f"Speech recognition set to {item['name']}. Friday will decode microphone audio as English only; typed Persian remains supported."
+                f"Speech recognition set to {item['name']}. Friday will use {mode}."
             )
         elif item["category"] == "tts_voice":
             stem = item["id"].split(".")[-1]

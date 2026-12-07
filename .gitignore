@@ -59,3 +59,13 @@ dist/
 *.log
 *.tmp
 .cache/
+
+# Friday source spec is tracked; ignore PyInstaller work files
+!build/
+build/*
+!build/friday.spec
+
+# Local patch backups and accidental CMD redirection artifacts
+*.before_*.bak
+/nulif
+/nulstart

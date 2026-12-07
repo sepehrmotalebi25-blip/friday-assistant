@@ -294,22 +294,20 @@ def _parse_voices(payload: str) -> list[VoiceInfo]:
 
 
 class PiperEngine:
-    """Offline Piper synthesis with reliable Windows playback and diagnostics."""
+    """Offline Piper synthesis using the piper-tts Python API."""
 
     def __init__(
         self,
-        exe: Path,
         voice_onnx: Path,
         config: Path | None = None,
         temp_dir: Path | None = None,
     ) -> None:
-        self.exe = Path(exe)
         self.voice_onnx = Path(voice_onnx)
         self.config = Path(config) if config else self.voice_onnx.with_suffix(
             self.voice_onnx.suffix + ".json"
         )
         self.temp_dir = Path(temp_dir) if temp_dir else (paths.local_dir() / "Temp")
-        self._python_module = self._can_use_active_python_module()
+        self._voice = None  # Loaded once and reused for subsequent replies.
         self._synthesis_lock = threading.Lock()
         self._generation_lock = threading.RLock()
         self._generation = 0
@@ -321,54 +319,18 @@ class PiperEngine:
     def speaking(self) -> bool:
         return self._speaking.is_set()
 
-    @staticmethod
-    def _active_python_executable() -> Path:
-        """Prefer python.exe over pythonw.exe for subprocess stdin/stdout pipes."""
-        current = Path(sys.executable).resolve()
-        if current.name.lower() == "pythonw.exe":
-            console_python = current.with_name("python.exe")
-            if console_python.is_file():
-                return console_python
-        return current
-
-    def _can_use_active_python_module(self) -> bool:
-        """Use the already-tested `python -m piper` path when it owns this CLI."""
-        try:
-            interpreter = self._active_python_executable()
-            same_environment = self.exe.parent.resolve() == interpreter.parent
-            return same_environment and importlib.util.find_spec("piper") is not None
-        except (OSError, ImportError, ValueError):
-            return False
-
-    def _espeak_data_dir(self) -> Path | None:
-        if self._python_module:
-            return None  # The Python distribution ships/manages its own phonemizer data.
-        candidates = (
-            self.exe.parent / "espeak-ng-data",
-            self.exe.parent.parent / "espeak-ng-data",
-            self.exe.parent / "share" / "espeak-ng-data",
-            self.exe.parent.parent / "share" / "espeak-ng-data",
-        )
-        for candidate in candidates:
-            if candidate.is_dir():
-                return candidate
-        return None
-
     @property
     def available(self) -> bool:
         return (
-            self.exe.is_file()
-            and self.voice_onnx.is_file()
+            self.voice_onnx.is_file()
             and self.config is not None
             and self.config.is_file()
+            and discovery.has_piper_runtime()
         )
 
     def _validate(self) -> bool:
         if winsound is None:
             self.last_error = "Windows audio playback (winsound) is unavailable."
-            return False
-        if not self.exe.is_file():
-            self.last_error = f"Piper executable not found: {self.exe}"
             return False
         if not self.voice_onnx.is_file():
             self.last_error = f"Piper voice model not found: {self.voice_onnx}"
@@ -376,6 +338,9 @@ class PiperEngine:
         if self.config is None or not self.config.is_file():
             expected = self.config or self.voice_onnx.with_suffix(self.voice_onnx.suffix + ".json")
             self.last_error = f"Piper voice configuration not found: {expected}"
+            return False
+        if not discovery.has_piper_runtime():
+            self.last_error = "The piper-tts Python runtime is not available."
             return False
         return True
 
@@ -401,74 +366,43 @@ class PiperEngine:
         with self._generation_lock:
             self._generation += 1
             generation = self._generation
-        # Interrupt an older utterance immediately; the new one replaces it.
         try:
             winsound.PlaySound(None, 0)
         except Exception:
             pass
         self._speaking.clear()
 
-        command = (
-            [str(self._active_python_executable()), "-m", "piper"]
-            if self._python_module
-            else [str(self.exe)]
-        )
-        argv = [
-            *command,
-            "-m",
-            str(self.voice_onnx),
-            "-c",
-            str(self.config),
-            "-f",
-            str(output),
-        ]
-        espeak_data = self._espeak_data_dir()
-        if espeak_data is not None:
-            # Piper's Windows release resolves this beside piper.exe by default;
-            # passing it explicitly also handles custom asset folder layouts.
-            argv.extend(["--espeak_data", str(espeak_data)])
-
         try:
-            env = os.environ.copy()
-            # The child Python CLI must decode Persian stdin consistently on Windows.
-            env["PYTHONUTF8"] = "1"
-            env["PYTHONIOENCODING"] = "utf-8"
             with self._synthesis_lock:
-                process = subprocess.Popen(
-                    argv,
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    cwd=str(self.voice_onnx.parent if self._python_module else self.exe.parent),
-                    env=env,
-                    creationflags=_NO_WINDOW,
-                )
-                try:
-                    stdout, stderr = process.communicate(cleaned + "\n", timeout=120)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    stdout, stderr = process.communicate()
-                    raise TtsError("Piper took longer than 120 seconds to generate speech.")
-        except (OSError, TtsError, subprocess.SubprocessError) as exc:
+                if self._voice is None:
+                    from piper_tts import PiperVoice
+                    load_options = {"config_path": str(self.config)}
+                    try:
+                        package_spec = importlib.util.find_spec("piper_tts")
+                        package_dir = (
+                            Path(package_spec.origin).resolve().parent
+                            if package_spec is not None and package_spec.origin
+                            else None
+                        )
+                        espeak_dir = package_dir / "espeak-ng-data" if package_dir else None
+                        if espeak_dir is not None and espeak_dir.is_dir():
+                            load_options["espeak_data_dir"] = str(espeak_dir)
+                            _LOG.info("Using bundled Piper espeak data: %s", espeak_dir)
+                    except (ImportError, OSError, ValueError):
+                        pass
+                    self._voice = PiperVoice.load(str(self.voice_onnx), **load_options)
+                with wave.open(str(output), "wb") as wav_file:
+                    self._voice.synthesize_wav(cleaned, wav_file)
+        except Exception as exc:
             output.unlink(missing_ok=True)
             self.last_error = f"Piper could not synthesize the text: {exc}"
             _LOG.exception("Piper synthesis failed")
             return False
 
-        if process.returncode != 0:
-            output.unlink(missing_ok=True)
-            detail = (stderr or stdout or "No error details were returned.").strip()
-            self.last_error = f"Piper exited with code {process.returncode}: {detail[:700]}"
-            _LOG.error("%s", self.last_error)
-            return False
         if not output.is_file() or output.stat().st_size <= 44:
             output.unlink(missing_ok=True)
-            detail = (stderr or stdout or "Piper did not create a valid WAV file.").strip()
-            self.last_error = f"Piper generated no usable audio: {detail[:500]}"
-            _LOG.error("%s", self.last_error)
+            self.last_error = "Piper generated no usable WAV audio."
+            _LOG.error(self.last_error)
             return False
         try:
             with wave.open(str(output), "rb") as wav_file:
@@ -477,13 +411,11 @@ class PiperEngine:
         except (OSError, wave.Error) as exc:
             output.unlink(missing_ok=True)
             self.last_error = f"Piper created an invalid WAV file: {exc}"
-            _LOG.error("%s", self.last_error)
+            _LOG.error(self.last_error)
             return False
 
         with self._generation_lock:
             if generation != self._generation:
-                # A newer utterance (or Stop) replaced this one while it was being
-                # synthesised. That is normal, not a failure worth reporting.
                 output.unlink(missing_ok=True)
                 self.last_error = ""
                 return True
@@ -507,9 +439,6 @@ class PiperEngine:
                     return
             if winsound is None:
                 raise RuntimeError("Windows audio playback is unavailable.")
-            # Synchronous PlaySound runs on this background thread. That lets
-            # Friday track the real Piper speaking state instead of clearing it
-            # immediately after an asynchronous PlaySound call returns.
             winsound.PlaySound(str(output), winsound.SND_FILENAME)
         except Exception as exc:  # pragma: no cover - device-dependent
             self.last_error = f"Could not play Piper audio: {exc}"
@@ -596,7 +525,7 @@ class SpeechEngine:
         # Persian text automatically instead of staying mute.
         if persian:
             voice = self._persian_piper_voice()
-            if voice and discovery.find_piper_executable(self.settings) is not None:
+            if voice and discovery.has_piper_runtime():
                 if self._piper_speak(text, voice_override=voice):
                     return True
                 _LOG.warning("Persian Piper fallback failed: %s", self.last_error)
@@ -652,11 +581,10 @@ class SpeechEngine:
         return ok
 
     def _piper(self, voice_override: str | None = None) -> PiperEngine | None:
-        exe = discovery.find_piper_executable(self.settings)
-        if exe is None:
+        if not discovery.has_piper_runtime():
             self._piper_engine = None
             self._piper_signature = None
-            self.last_error = "Piper executable was not found in Friday's asset folders."
+            self.last_error = "The piper-tts Python runtime is not available."
             return None
         voices = self.piper_voices()
         if not voices:
@@ -680,9 +608,9 @@ class SpeechEngine:
             stem = sorted(voices)[0]
         onnx, config = voices[stem]
         config_path = config or onnx.with_suffix(onnx.suffix + ".json")
-        signature = (str(exe.resolve()), str(onnx.resolve()), str(config_path.resolve()))
+        signature = ("piper_tts", str(onnx.resolve()), str(config_path.resolve()))
         if signature != self._piper_signature:
-            self._piper_engine = PiperEngine(exe, onnx, config_path)
+            self._piper_engine = PiperEngine(onnx, config_path)
             self._piper_signature = signature
         self.last_error = ""
         return self._piper_engine

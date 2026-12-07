@@ -163,7 +163,7 @@ class DownloadManager:
                 pass
         if component.id == "tts.engine.piper":
             try:
-                if discovery.find_piper_executable(self.settings) is not None:
+                if discovery.has_piper_runtime() or discovery.find_piper_executable(self.settings) is not None:
                     return True
             except Exception:  # pragma: no cover
                 pass
@@ -182,6 +182,13 @@ class DownloadManager:
             found = discovery.find_ollama_executable()
             return str(found) if found else ""
         if component.id == "tts.engine.piper":
+            if discovery.has_piper_runtime():
+                try:
+                    spec = importlib.util.find_spec("piper_tts")
+                    if spec is not None and spec.origin:
+                        return str(spec.origin)
+                except (ImportError, ValueError):
+                    pass
             found = discovery.find_piper_executable(self.settings)
             if found is not None:
                 return str(found)

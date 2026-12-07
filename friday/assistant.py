@@ -353,24 +353,13 @@ class Assistant:
 
     # ---------------------------------------------------------------- listening
     def _ensure_transcriber(self) -> Transcriber | None:
-        # Voice input is English-only by design. Reply language is independent and
-        # is detected from typed chat text in _resolve_language().
-        language_setting = "en"
-        model_id, model_path, note = discovery.pick_whisper_model(self.settings, language_setting)
+        # English-only .en checkpoints are forced to English. Multilingual
+        # checkpoints use Whisper's automatic language detection (including fa).
+        model_id, model_path, note = discovery.pick_whisper_model(self.settings, "auto")
+        language_setting = "en" if discovery.is_english_only(str(model_id)) else "auto"
         if note and note != self._stt_note:
             self._stt_note = note
             log.warning("speech model: %s", note)
-        # Enforce the application policy before reusing a previously loaded model.
-        if model_path is not None and not discovery.is_english_only(str(model_id)):
-            if self._transcriber is not None:
-                self._transcriber.unload()
-                self._transcriber = None
-            self.last_error = (
-                f"The selected Whisper checkpoint '{model_id}' is not an English-only model. "
-                "Choose tiny.en, base.en or small.en in Settings → Voice and Ears. "
-                "Persian is supported only in typed chat and spoken replies."
-            )
-            return None
         if self._transcriber is not None and self._transcriber.loaded:
             if model_path is not None and Path(model_path) == self._transcriber.model_path:
                 self._transcriber.language = language_setting
@@ -380,9 +369,8 @@ class Assistant:
         if model_path is None:
             self.last_error = (
                 "No speech recognition model is installed. Open Settings → Downloads and "
-                "install an English-only Whisper checkpoint such as Tiny English, or point "
-                "Settings → Voice at an existing English-only Faster-Whisper folder. "
-                "Microphone recognition is English-only; Persian is available in typed chat."
+                "install a Whisper checkpoint. Choose a multilingual model (Tiny, Base or Small) "
+                "for automatic Persian/English detection, or a .en model for English-only input."
             )
             return None
         self._transcriber = Transcriber(
@@ -393,7 +381,6 @@ class Assistant:
             beam_size=self.settings.get_int("speech.beam_size", 2),
         )
         return self._transcriber
-
     def toggle_listening(self) -> bool:
         """Hotkey/tray behaviour: start listening, or finish the current utterance."""
         if self.recorder.is_recording:
@@ -748,8 +735,8 @@ class Assistant:
         self.recorder.silence_threshold = self.settings.get_float("speech.silence_threshold", 0.012)
         self.recorder.device = self._microphone_device()
         if self._transcriber is not None:
-            language = "en"
-            _model_id, expected, _note = discovery.pick_whisper_model(self.settings, language)
+            _model_id, expected, _note = discovery.pick_whisper_model(self.settings, "auto")
+            language = "en" if discovery.is_english_only(str(_model_id)) else "auto"
             if expected is None or Path(expected) != self._transcriber.model_path:
                 self._transcriber.unload()
                 self._transcriber = None

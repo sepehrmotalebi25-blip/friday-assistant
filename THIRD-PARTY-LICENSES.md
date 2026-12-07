@@ -18,7 +18,7 @@ components; nothing here relicenses them.
 | psutil | 5.9+ | BSD-3-Clause | CPU/RAM/battery metrics (optional) |
 | pywin32 | 306+ | PSF-2.0 | Windows COM helpers (optional) |
 | openWakeWord | 0.4+ | Apache-2.0 | Local wake-word engine (optional) |
-| Piper | 2023.11.14-2 | MIT (engine), GPL-3.0 (espeak-ng data) | Downloaded neural voices (optional) |
+| Piper (`piper-tts`) | 1.9.0 | GPL-3.0-or-later | Python TTS engine bundled with Friday; each downloaded voice has separate terms in its `MODEL_CARD` |
 
 PySide6 is used under the LGPL: it is loaded as an unmodified shared library.
 If you redistribute a frozen build, keep the Qt licence files shipped by

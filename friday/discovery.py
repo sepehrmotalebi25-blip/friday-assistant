@@ -149,13 +149,8 @@ def is_english_only(model_id: str) -> bool:
     return value.endswith(".en")
 
 
-def pick_whisper_model(settings, language: str = "en") -> tuple[str, Path | None, str]:
-    """Resolve an English-only model for microphone input.
-
-    ``language`` is retained for compatibility with older callers, but it no
-    longer changes microphone language selection. Friday listens to English;
-    typed-chat language and TTS output are resolved independently.
-    """
+def pick_whisper_model(settings, language: str = "auto") -> tuple[str, Path | None, str]:
+    """Resolve the configured Whisper checkpoint, English-only or multilingual."""
     configured_path = ""
     configured_id = "small.en"
     if settings is not None:
@@ -166,43 +161,35 @@ def pick_whisper_model(settings, language: str = "en") -> tuple[str, Path | None
         folder = Path(configured_path)
         if _is_whisper_dir(folder):
             model_id = folder.name.replace("faster-whisper-", "")
-            if not is_english_only(model_id):
-                return model_id, folder, (
-                    "This build accepts English-only Whisper checkpoints (.en) for microphone input. "
-                    "Persian remains available in typed chat and spoken replies."
-                )
             return model_id, folder, ""
         bad_folder = f"The configured model folder has no model.bin/config.json: {folder}. "
     else:
         bad_folder = ""
 
-    if not is_english_only(configured_id):
-        path = find_whisper_model(configured_id, settings)
-        return configured_id, path, (
-            f"{bad_folder}The selected checkpoint '{configured_id}' is not English-only. "
-            "Choose tiny.en, base.en or small.en for microphone input."
-        ).strip()
-
     path = find_whisper_model(configured_id, settings)
-    return configured_id, path, bad_folder.strip()
+    if path is not None:
+        return configured_id, path, bad_folder.strip()
+    return configured_id, None, (
+        f"{bad_folder}The selected Whisper checkpoint '{configured_id}' was not found. "
+        "Install it from Settings → Downloads or choose another installed checkpoint."
+    ).strip()
 
 
 def discover_whisper_models(settings) -> dict[str, Path]:
-    """Discover only English-only Whisper checkpoints supported by the microphone."""
+    """Discover installed English-only and multilingual Whisper checkpoints."""
     found: dict[str, Path] = {}
-    for model_id in ("tiny.en", "base.en", "small.en"):
+    for model_id in ("tiny.en", "base.en", "small.en", "tiny", "base", "small"):
         path = find_whisper_model(model_id, settings)
         if path is not None:
             found[model_id] = path
-    # Include custom asset folders only when their model id is explicitly .en.
+
     stt_root = _asset_stt_dir(settings)
     if stt_root is not None and stt_root.is_dir():
         try:
             for entry in stt_root.iterdir():
                 if entry.is_dir() and _is_whisper_dir(entry):
                     model_id = entry.name.replace("faster-whisper-", "")
-                    if is_english_only(model_id):
-                        found.setdefault(model_id, entry)
+                    found.setdefault(model_id, entry)
         except OSError:
             pass
     return found
@@ -256,6 +243,15 @@ def find_ollama_executable() -> Path | None:
         except OSError:
             continue
     return None
+
+
+def has_piper_runtime() -> bool:
+    """Return whether the bundled/installed Piper Python API is importable."""
+    try:
+        from importlib.util import find_spec
+        return find_spec("piper_tts") is not None
+    except (ImportError, ValueError, ModuleNotFoundError):
+        return False
 
 
 def find_piper_executable(settings) -> Path | None:

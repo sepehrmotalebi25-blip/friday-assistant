@@ -196,8 +196,8 @@ COMPONENTS: tuple[Component, ...] = (
     _pip("psutil", "psutil", "psutil", "CPU, RAM and battery readings for the system panel.", 1, "psutil>=5.9"),
     _pip("openwakeword", "openwakeword", "openWakeWord (optional)", "Wake-word engine. Optional; it also needs a model file.", 40),
     # ---------------------------------------------------------- recognition
-    # Friday's microphone is intentionally English-only. Multilingual models
-    # are not offered here; Persian remains available through typed chat/TTS.
+    # English-only and multilingual checkpoints are both offered. Multilingual
+    # models use automatic language detection for microphone input.
     _whisper(
         "tiny.en",
         "Whisper Tiny (English)",
@@ -217,6 +217,27 @@ COMPONENTS: tuple[Component, ...] = (
         "Whisper Small (English)",
         "Higher-accuracy English recogniser. Slower on older CPUs.",
         "English only",
+        484,
+    ),
+    _whisper(
+        "tiny",
+        "Whisper Tiny (Multilingual)",
+        "Smallest multilingual recogniser. Can detect Persian and English; lowest accuracy of these options.",
+        "Multilingual",
+        75,
+    ),
+    _whisper(
+        "base",
+        "Whisper Base (Multilingual)",
+        "Recommended starting point for automatic Persian and English speech recognition.",
+        "Multilingual",
+        145,
+    ),
+    _whisper(
+        "small",
+        "Whisper Small (Multilingual)",
+        "More accurate multilingual speech recognition, but slower and more memory-intensive.",
+        "Multilingual",
         484,
     ),
     # ------------------------------------------------------------------ TTS
@@ -241,7 +262,7 @@ COMPONENTS: tuple[Component, ...] = (
         install_subdir="engines/piper",
         kind="zip",
         approx_size_mb=22,
-        license_note="Piper is MIT licensed. The bundled espeak-ng data is GPL-3.0.",
+        license_note="piper-tts 1.9.0 is GPL-3.0-or-later; see THIRD-PARTY-LICENSES.md.",
         homepage="https://github.com/rhasspy/piper/releases/tag/2023.11.14-2",
         # The release zip contains a top-level "piper" folder.
         marker="piper/piper.exe",
