@@ -1,10 +1,8 @@
-"""Offline wake-word detection with the openWakeWord engine.
+"""Offline wake-word detection with an imported openWakeWord ONNX model.
 
-There is no verified, freely licensed "Friday" wake-word model, so this module
-never ships or fakes one. It loads a real ``.onnx`` model that the user installs
-or imports, and reports "not installed" until one exists. Detection runs on the
-openWakeWord engine itself - a low-power model watching the microphone stream -
-not by transcribing speech and looking for a word.
+Friday's custom classifier is imported by the user; the two shared ONNX feature
+extractors are downloaded once from the official openWakeWord release. Detection
+runs on the wake-word model itself, not on speech transcription.
 """
 from __future__ import annotations
 
@@ -44,6 +42,7 @@ def status(settings) -> dict:
     models = discovery.discover_wake_models(settings)
     selected = settings.get_str("wake.model") if settings is not None else ""
     model_path = models.get(selected) if selected else (next(iter(models.values())) if models else None)
+    features_dir = discovery.find_openwakeword_feature_dir(settings)
     return {
         "engine_available": ok,
         "engine_error": reason,
@@ -51,6 +50,8 @@ def status(settings) -> dict:
         "selected": selected,
         "model_path": str(model_path) if model_path else "",
         "installed": model_path is not None and Path(model_path).is_file(),
+        "features_dir": str(features_dir) if features_dir else "",
+        "features_available": features_dir is not None,
         "enabled": settings.get_bool("wake.enabled", False) if settings is not None else False,
     }
 
@@ -65,9 +66,11 @@ class WakeWordDetector(threading.Thread):
         threshold: float = 0.55,
         device: int | str | None = None,
         on_error: Callable[[str], None] | None = None,
+        feature_dir: Path | None = None,
     ) -> None:
         super().__init__(name="friday-wake", daemon=True)
         self.model_path = Path(model_path)
+        self.feature_dir = Path(feature_dir) if feature_dir else self.model_path.parent / "features"
         self.on_detect = on_detect
         self.on_error = on_error
         self.threshold = max(0.05, min(0.99, float(threshold)))
@@ -121,10 +124,26 @@ class WakeWordDetector(threading.Thread):
 
         try:
             framework = "tflite" if self.model_path.suffix.lower() == ".tflite" else "onnx"
-            self._model = Model(
-                wakeword_models=[str(self.model_path)],
-                inference_framework=framework,
-            )
+            if framework == "onnx":
+                melspec_path = self.feature_dir / "melspectrogram.onnx"
+                embedding_path = self.feature_dir / "embedding_model.onnx"
+                missing = [path.name for path in (melspec_path, embedding_path) if not path.is_file()]
+                if missing:
+                    raise WakeWordError(
+                        "OpenWakeWord feature files are missing: " + ", ".join(missing)
+                        + ". Open Settings > Downloads and install 'OpenWakeWord ONNX feature models'."
+                    )
+                self._model = Model(
+                    wakeword_models=[str(self.model_path)],
+                    inference_framework="onnx",
+                    melspec_model_path=str(melspec_path),
+                    embedding_model_path=str(embedding_path),
+                )
+            else:
+                self._model = Model(
+                    wakeword_models=[str(self.model_path)],
+                    inference_framework=framework,
+                )
         except Exception as exc:
             raise WakeWordError(f"Wake-word model could not be loaded: {exc}") from exc
 

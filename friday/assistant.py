@@ -548,7 +548,18 @@ class Assistant:
         if not state["engine_available"]:
             return False, state["engine_error"] or "The wake-word engine is not installed."
         if not state["installed"]:
-            return False, "No wake-word model is installed yet."
+            selected = str(state.get("selected") or "")
+            if selected:
+                return False, (
+                    f"The selected wake-word model '{selected}' is not installed. "
+                    "Choose an installed model or import a model in Settings > Wake Word."
+                )
+            return False, "No wake-word model is installed yet. Open Settings > Wake Word > Import model and select Friday.onnx."
+        if not state.get("features_available", False):
+            return False, (
+                "OpenWakeWord's ONNX feature files are missing. Open Settings > Downloads "
+                "and install 'OpenWakeWord ONNX feature models' first."
+            )
         selected_path = Path(state["model_path"]).resolve()
         threshold = self.settings.get_float("wake.threshold", 0.55)
         device = self._microphone_device()
@@ -570,6 +581,7 @@ class Assistant:
             threshold=threshold,
             device=device,
             on_error=self._on_wake_error,
+            feature_dir=Path(state["features_dir"]),
         )
         detector.start()
         self._wake = detector

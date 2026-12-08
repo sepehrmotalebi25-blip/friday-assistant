@@ -155,7 +155,7 @@ class ModelChoiceTests(unittest.TestCase):
         self._model("small")
         found = discovery.discover_whisper_models(self.settings)
         self.assertIn("small.en", found)
-        self.assertNotIn("small", found)
+        self.assertIn("small", found)
 
     def test_custom_english_model_folder_keeps_its_model_id(self) -> None:
         self._model("small.en")
@@ -167,13 +167,14 @@ class ModelChoiceTests(unittest.TestCase):
         self.assertEqual(path, folder)
         self.assertEqual(note, "")
 
-    def test_multilingual_checkpoint_is_rejected_for_microphone_input(self) -> None:
+    def test_multilingual_checkpoint_is_available_for_auto_detection(self) -> None:
         self._model("small")
         self.settings.set("speech.stt_model_id", "small")
         with mock.patch.object(discovery, "hf_snapshot", return_value=None):
-            _model_id, path, note = discovery.pick_whisper_model(self.settings, "en")
-        self.assertIsNotNone(path)
-        self.assertIn("not English-only", note)
+            model_id, path, note = discovery.pick_whisper_model(self.settings, "auto")
+        self.assertEqual(model_id, "small")
+        self.assertEqual(path.name, "faster-whisper-small")
+        self.assertEqual(note, "")
 
 
 class SapiWorkerProtocolTests(unittest.TestCase):

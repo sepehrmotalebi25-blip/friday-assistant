@@ -771,10 +771,9 @@ class SettingsDialog(QDialog):
         tab.add("", row)
 
         tab.note(
-            "Friday uses a real offline wake-word engine, not speech recognition. No verified "
-            "and freely licensed \"Friday\" model exists, so none is bundled or offered for "
-            "download: import a compatible .onnx model here and she will use it. Until then the "
-            "wake word stays genuinely unavailable, and the button is the microphone instead."
+            "Friday uses offline openWakeWord detection. Import your Friday.onnx model here, "
+            "then install 'OpenWakeWord ONNX feature models' once from Downloads. After both "
+            "are ready, enable Listen for the wake word and save."
         )
         self._refresh_wake()
         return tab.widget()
@@ -788,15 +787,31 @@ class SettingsDialog(QDialog):
             parts.append(f"Engine missing: {status['engine_error']}")
         if status["installed"]:
             parts.append(f"Model: {Path(status['model_path']).name}")
+        elif status.get("selected"):
+            parts.append(
+                f"Selected model '{status['selected']}' is missing. "
+                "Choose an installed model or import one."
+            )
         else:
             parts.append("No wake-word model installed.")
+        parts.append(
+            "ONNX feature files ready."
+            if status.get("features_available")
+            else "ONNX feature files missing — install them from Downloads."
+        )
         self.wake_status_label.setText(" ".join(parts))
         self.wake_model.clear()
-        if not status["models"]:
+        selected = str(status.get("selected") or "")
+        models = status.get("models") or {}
+        # Keep a stale saved selection visible and selected. Otherwise opening
+        # Settings silently switches it to the first model found on this PC.
+        if selected and selected not in models:
+            self.wake_model.addItem(f"{selected} (missing)", selected)
+        if not models:
             self.wake_model.addItem("(no model installed)", "")
-        for name in sorted(status["models"]):
+        for name in sorted(models):
             self.wake_model.addItem(name, name)
-        index = self.wake_model.findData(status["selected"])
+        index = self.wake_model.findData(selected)
         if index >= 0:
             self.wake_model.setCurrentIndex(index)
 
@@ -808,13 +823,14 @@ class SettingsDialog(QDialog):
             return
         source = Path(chosen)
         target_dir = paths.ensure_dir(self.settings_data.assets_dir() / "wakeword")
-        target = target_dir / source.name
+        target_name = "Friday.onnx" if source.stem.lower().startswith("friday") else source.name
+        target = target_dir / target_name
         try:
             shutil.copyfile(source, target)
         except OSError as exc:
             QMessageBox.warning(self, "Import failed", f"Could not copy the model: {exc}")
             return
-        self.settings_data.set("wake.model", source.stem, save=True)
+        self.settings_data.set("wake.model", target.stem, save=True)
         self._refresh_wake()
         self._on_message(
             f"Imported {source.name}. Enable the wake word after checking that the engine is installed."
@@ -1061,7 +1077,10 @@ class SettingsDialog(QDialog):
         settings.set("speech.ptt_hotkey", self.ptt_hotkey.text().strip() or "ctrl+alt+space")
         settings.set("speech.silence_timeout_ms", self.silence_timeout.value())
         settings.set("tts.engine", self.tts_engine.currentData())
-        settings.set("tts.sapi_voice", self.sapi_voice.currentData() or "")
+        # Do not erase the saved SAPI voice while the asynchronous voice list is loading.
+        selected_sapi_voice = self.sapi_voice.currentData()
+        if selected_sapi_voice:
+            settings.set("tts.sapi_voice", selected_sapi_voice)
         settings.set("tts.piper_voice", self.piper_voice.currentData() or "")
         settings.set("tts.rate", self.tts_rate.value())
         settings.set("tts.volume", self.tts_volume.value())

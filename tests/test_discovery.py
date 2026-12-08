@@ -80,7 +80,10 @@ class DiscoveryTests(unittest.TestCase):
         exe = self.assets / "engines" / "piper" / "piper.exe"
         exe.parent.mkdir(parents=True)
         exe.write_bytes(b"stub")
-        self.assertEqual(discovery.find_piper_executable(self.settings), exe)
+        # Ignore Piper installed in the developer's active venv/PATH.
+        with mock.patch.object(discovery.sys, "executable", str(self.root / "python.exe")), \
+                mock.patch.object(discovery.shutil, "which", return_value=None):
+            self.assertEqual(discovery.find_piper_executable(self.settings), exe)
 
         voices = self.assets / "tts"
         voices.mkdir(parents=True)

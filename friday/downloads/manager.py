@@ -142,6 +142,8 @@ class DownloadManager:
         self._installed_cache.clear()
 
     def _detect_installed(self, component: Component) -> bool:
+        if component.id == "wake.features":
+            return discovery.find_openwakeword_feature_dir(self.settings) is not None
         if component.kind == "pip":
             module = str(component.extra.get("module") or "")
             importlib.invalidate_caches()
@@ -171,6 +173,9 @@ class DownloadManager:
         return bool(marker and marker.exists())
 
     def discovered_path(self, component: Component) -> str:
+        if component.id == "wake.features":
+            found = discovery.find_openwakeword_feature_dir(self.settings)
+            return str(found) if found else ""
         if component.kind == "pip":
             module = str(component.extra.get("module") or "")
             try:

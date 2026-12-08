@@ -169,8 +169,10 @@ Tray menu: Show, Start listening, Compact window, Settings, Quit.
 | joke, hello, who are you, help, thanks, bye | «لطیفه»، «سلام»، «تو کی هستی» | conversation pools |
 
 Anything else goes to the language model (local, or cloud if you enabled it).
-Voice input is English-only. Persian works in the typed chat and in Friday's spoken replies;
-it is not sent to the microphone recognizer.
+Friday processes microphone input as English commands. `.en` checkpoints are forced
+to English; multilingual checkpoints can auto-detect language, but Persian transcripts
+are rejected by the assistant instead of being treated as commands. Persian remains
+available through typed chat and the selected spoken-reply voice.
 Screenshots are saved to `Pictures\Friday` (configurable) and never uploaded.
 
 Deliberately **not** implemented: shutdown/restart, file deletion, registry
@@ -181,12 +183,12 @@ edits, timers, reminders, notebooks, arbitrary PowerShell, arbitrary URLs.
 ## 7. Speech
 
 **Recognition** — `faster-whisper`, CPU, `int8` by default, one model instance
-reused, `local_files_only=True` so nothing is fetched behind your back. The
-microphone recognizer is intentionally pinned to **English only**. `tiny.en` is
-the lightest choice for older CPUs; `base.en` balances speed and accuracy;
-`small.en` is more accurate but slower. Persian is supported in typed chat and
-can be spoken aloud through the selected Persian TTS voice. Whisper model language
-does not enable Persian microphone recognition in this build.
+reused, `local_files_only=True` so nothing is fetched behind your back.
+The microphone workflow processes English commands only. `.en` checkpoints
+are forced to English; multilingual checkpoints use automatic language detection,
+but Persian transcripts are rejected by Friday's command pipeline. Use `tiny.en`
+on older CPUs, `base.en` for a balance, or `small.en` for higher accuracy. Persian
+remains supported in typed chat and spoken replies.
 
 **Voice** — two categories, kept honestly separate:
 * *Windows SAPI voices* — whatever Windows has installed, listed with their
@@ -194,11 +196,13 @@ does not enable Persian microphone recognition in this build.
 * *Downloaded Piper voices* — neural voices used through the Piper engine. A
   downloaded `.onnx` file is never described as a Windows voice.
 
-**Wake word** — uses the openWakeWord engine (a real low-power detector, not
-transcription). There is **no verified, freely licensed "Friday" model**, so none
-is bundled, advertised or faked: Settings → Wake Word reports the engine and
-model state and lets you import a compatible `.onnx`. Always-listening is off by
-default and the microphone state is always visible.
+**Wake word** — uses openWakeWord, a low-power detector rather than speech
+transcription. Import a compatible `.onnx` classifier in Settings → Wake Word.
+ONNX detection also needs the `melspectrogram.onnx` and `embedding_model.onnx`
+feature files. Friday reuses these from the installed openWakeWord package or its
+own asset folder; otherwise install **OpenWakeWord ONNX feature models** from
+Settings → Downloads. Always-listening is off by default. The custom Friday model
+is user-supplied; its recognition accuracy depends on the model and microphone.
 
 ---
 

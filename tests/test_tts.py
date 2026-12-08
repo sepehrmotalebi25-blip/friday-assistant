@@ -19,28 +19,21 @@ from friday.config import Settings
 from friday.speech import tts
 
 
-class FakePopen:
-    """Minimal Piper subprocess fake that emits a valid WAV file."""
+class FakePiperVoice:
+    loads = []
+    syntheses = []
 
-    returncode = 0
-    last_instance = None
+    @classmethod
+    def load(cls, model_path, **kwargs):
+        cls.loads.append((model_path, dict(kwargs)))
+        return cls()
 
-    def __init__(self, argv, **kwargs):
-        self.argv = argv
-        self.kwargs = kwargs
-        type(self).last_instance = self
-        output_flag = "-f" if "-f" in argv else "--output_file"
-        output = Path(argv[argv.index(output_flag) + 1])
-        with wave.open(str(output), "wb") as handle:
-            handle.setnchannels(1)
-            handle.setsampwidth(2)
-            handle.setframerate(22050)
-            handle.writeframes(b"\x00\x00" * 2205)
-
-    def communicate(self, input=None, timeout=None):
-        self.input = input
-        self.timeout = timeout
-        return "", ""
+    def synthesize_wav(self, text, wav_file):
+        type(self).syntheses.append(text)
+        wav_file.setnchannels(1)
+        wav_file.setsampwidth(2)
+        wav_file.setframerate(22050)
+        wav_file.writeframes(b"\x00\x00" * 2205)
 
 
 class FakeWinSound:
@@ -62,10 +55,8 @@ class TtsTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        self.exe = self.root / "piper.exe"
         self.model = self.root / "fa_IR-amir-medium.onnx"
         self.config = self.root / "fa_IR-amir-medium.onnx.json"
-        self.exe.write_bytes(b"stub")
         self.model.write_bytes(b"model")
         self.config.write_text("{}", encoding="utf-8")
         self.assets = self.root / "Assets"
@@ -81,29 +72,32 @@ class TtsTests(unittest.TestCase):
         self.fake_sound = FakeWinSound()
         self.sound_patch = mock.patch.object(tts, "winsound", self.fake_sound)
         self.sound_patch.start()
-        self.popen_patch = mock.patch.object(tts.subprocess, "Popen", FakePopen)
-        self.popen_patch.start()
-        self.discovery_exe_patch = mock.patch.object(
-            tts.discovery, "find_piper_executable", return_value=self.exe
-        )
-        self.discovery_exe_patch.start()
+        FakePiperVoice.loads.clear()
+        FakePiperVoice.syntheses.clear()
+        import types
+        fake_package = types.ModuleType("piper_tts")
+        fake_package.PiperVoice = FakePiperVoice
+        self.package_patch = mock.patch.dict(sys.modules, {"piper_tts": fake_package})
+        self.package_patch.start()
+        self.runtime_patch = mock.patch.object(tts.discovery, "has_piper_runtime", return_value=True)
+        self.runtime_patch.start()
 
     def tearDown(self):
-        self.discovery_exe_patch.stop()
-        self.popen_patch.stop()
+        self.runtime_patch.stop()
+        self.package_patch.stop()
         self.sound_patch.stop()
         self.tmp.cleanup()
 
     def test_piper_generates_and_plays_wav(self):
-        engine = tts.PiperEngine(self.exe, self.model, self.config, self.root / "temp")
+        engine = tts.PiperEngine(self.model, self.config, self.root / "temp")
         self.assertTrue(engine.speak("سلام، فرایدی"))
         self.assertTrue(self.fake_sound.called.wait(2))
         self.assertEqual(self.fake_sound.calls[-1][1], self.fake_sound.SND_FILENAME)
-        self.assertEqual(FakePopen.last_instance.kwargs["cwd"], str(self.exe.parent))
-        self.assertEqual(FakePopen.last_instance.kwargs["encoding"], "utf-8")
-        self.assertEqual(FakePopen.last_instance.kwargs["env"]["PYTHONUTF8"], "1")
-        self.assertEqual(FakePopen.last_instance.kwargs["env"]["PYTHONIOENCODING"], "utf-8")
-        self.assertIn("سلام، فرایدی", FakePopen.last_instance.input)
+        self.assertEqual(FakePiperVoice.syntheses, ["سلام، فرایدی"])
+        self.assertEqual(
+            FakePiperVoice.loads[0],
+            (str(self.model), {"config_path": str(self.config)}),
+        )
         self.assertTrue(engine.speaking)
         self.fake_sound.release.set()
         deadline = time.time() + 2
@@ -111,44 +105,16 @@ class TtsTests(unittest.TestCase):
             time.sleep(0.01)
         self.assertFalse(engine.speaking)
 
-    def test_uses_the_installed_python_piper_module_when_it_matches_the_active_venv(self):
-        scripts = self.root / ".venv" / "Scripts"
-        scripts.mkdir(parents=True)
-        exe = scripts / "piper.exe"
-        exe.write_bytes(b"stub")
-        with mock.patch.object(tts.sys, "executable", str(scripts / "python.exe")), mock.patch.object(
-            tts.importlib.util, "find_spec", return_value=object()
-        ):
-            engine = tts.PiperEngine(exe, self.model, self.config, self.root / "module-temp")
-            self.assertTrue(engine._python_module)
-            self.assertTrue(engine.speak("سلام"))
-            self.assertEqual(
-                FakePopen.last_instance.argv[:3],
-                [str(scripts / "python.exe"), "-m", "piper"],
-            )
-            self.fake_sound.release.set()
-
-    def test_pythonw_launch_uses_console_python_for_piper_pipes(self):
-        scripts = self.root / ".venv" / "Scripts"
-        scripts.mkdir(parents=True)
-        piper_cli = scripts / "piper.exe"
-        piper_cli.write_bytes(b"stub")
-        pythonw = scripts / "pythonw.exe"
-        pythonw.write_bytes(b"stub")
-        python = scripts / "python.exe"
-        python.write_bytes(b"stub")
-        with mock.patch.object(tts.sys, "executable", str(pythonw)), mock.patch.object(
-            tts.importlib.util, "find_spec", return_value=object()
-        ):
-            engine = tts.PiperEngine(piper_cli, self.model, self.config, self.root / "pythonw-temp")
-            self.assertTrue(engine._python_module)
-            self.assertEqual(engine._active_python_executable(), python.resolve())
-            self.assertTrue(engine.speak("سلام"))
-            self.assertEqual(FakePopen.last_instance.argv[0], str(python))
-            self.fake_sound.release.set()
+    def test_piper_voice_is_loaded_once_and_reused(self):
+        engine = tts.PiperEngine(self.model, self.config, self.root / "temp")
+        self.assertTrue(engine.speak("سلام"))
+        self.assertTrue(engine.speak("دوباره"))
+        self.assertEqual(len(FakePiperVoice.loads), 1)
+        self.assertEqual(FakePiperVoice.syntheses, ["سلام", "دوباره"])
+        self.fake_sound.release.set()
 
     def test_invalid_missing_config_is_reported(self):
-        engine = tts.PiperEngine(self.exe, self.model, self.root / "missing.json", self.root / "temp")
+        engine = tts.PiperEngine(self.model, self.root / "missing.json", self.root / "temp")
         self.assertFalse(engine.speak("سلام"))
         self.assertIn("configuration not found", engine.last_error)
 

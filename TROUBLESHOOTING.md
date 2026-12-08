@@ -29,7 +29,7 @@ Friday prints this message instead of crashing, so nothing else is broken.
 
 * Ctrl+Alt+Space toggles listening; the on-screen button is hold-to-talk.
 * Settings → INSTALL NEEDED → "Install recommended" installs sounddevice, faster-whisper and the light English Tiny model.
-* Microphone recognition is English-only. Persian is available through typed chat and spoken replies, not the microphone.
+* Friday processes microphone input as English commands. Multilingual Whisper models can auto-detect other languages, but Persian transcripts are rejected; Persian remains available in typed chat and spoken replies.
 * See `%LOCALAPPDATA%\\Friday\\Logs\\friday.log` for lines starting with `heard (` to see what was recognised.
 
 ## "No speech recognition model is installed"
@@ -38,23 +38,23 @@ Open Settings → Downloads and Components and install one (for example
 *Whisper Small (English)*), or point Settings → Voice and Speech → Model folder
 at an existing faster-whisper folder that contains `model.bin` and `config.json`.
 
-Friday's microphone input is intentionally **English-only**, regardless of the
-Whisper checkpoint. Use `tiny.en` on older CPUs, `base.en` for a balance, or
-`small.en` for higher accuracy. Persian is supported in typed chat and can be
-spoken by Friday through the selected Persian TTS voice.
+Friday processes microphone input as English commands. `.en` models are forced
+to English; multilingual models use automatic language detection, but Persian
+transcripts are rejected by the assistant. On older CPUs, start with a smaller model.
 
-## Wake word says "not installed"
+## Wake word says feature files are missing
 
-That is the honest state. Friday uses the openWakeWord engine and needs a
-compatible `.onnx` model; there is no verified, freely licensed "Friday" model,
-so none is bundled or offered. Install the engine with:
+An ONNX wake-word classifier needs both `melspectrogram.onnx` and
+`embedding_model.onnx` in addition to the `openwakeword` Python package and the
+classifier model you imported. Friday first checks its own asset folder and then
+the active openWakeWord package resources. If neither contains both feature files,
+open Settings → Downloads and install **OpenWakeWord ONNX feature models**.
 
-```
-python -m pip install openwakeword
-```
-
-then use Settings → Wake Word → Import model. Until a model is present the
-wake word is reported as unavailable instead of being faked.
+Then open Settings → Wake Word, press Refresh, select your imported classifier,
+and enable listening. If the feature files already exist in your Python
+environment but Friday still reports them missing, make sure you launch Friday
+with that same Python environment or update to a build that includes package
+resource discovery.
 
 ## Voice does not play
 

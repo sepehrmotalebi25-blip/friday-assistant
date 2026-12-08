@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import webbrowser
+from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import Qt, QTimer
@@ -137,12 +138,17 @@ class ComponentRow(QFrame):
         if installed:
             self._primary.setText("Installed")
             self._primary.setEnabled(False)
-            self._remove.setVisible(self.kind not in ("instructions", "link", "ollama_model", "pip"))
-            model_id = str(item.get("model_id") or "")
+            in_use = bool(item.get("in_use"))
+            self._primary.setText("In use" if in_use else "Installed")
+            removable = bool(item.get("removable", installed)) and not in_use
+            self._remove.setVisible(
+                removable
+                and self.kind not in ("instructions", "link", "ollama_model", "pip")
+            )
             selectable = item.get("category") == "tts_voice" or (
                 item.get("category") == "stt"
             )
-            self._select.setVisible(selectable)
+            self._select.setVisible(selectable and not in_use)
             path = item.get("path") or ""
             self._status.setText(f"Installed — {path}" if path else "Installed.")
             self._bar.setVisible(False)
@@ -182,11 +188,11 @@ class ComponentRow(QFrame):
         self._cancel.setVisible(active)
         if not installed:
             self._remove.setVisible(False)
-        model_id = str(item.get("model_id") or "")
+        in_use = installed and bool(item.get("in_use"))
         selectable = item.get("category") == "tts_voice" or (
             item.get("category") == "stt"
         )
-        self._select.setVisible(installed and selectable)
+        self._select.setVisible(installed and selectable and not in_use)
         self._page.setVisible(bool(self._homepage) and self.kind != "files")
         if item.get("license_note"):
             self.setToolTip(item["license_note"])
@@ -258,12 +264,38 @@ class DownloadsView(QWidget):
         self.refresh()
 
     # ------------------------------------------------------------------- rows
-    def _build_rows(self) -> None:
+    def _view_snapshot(self) -> list[dict]:
+        """Add current-selection state for the download cards."""
+        snapshot = self.manager.snapshot()
+        asset_root = self.manager.assets_dir.resolve()
+        active_engine = self.settings.get_str("tts.engine")
+        active_voice = self.settings.get_str("tts.piper_voice")
+        active_stt_model = self.settings.get_str("speech.stt_model_id")
+        for item in snapshot:
+            installed_path = str(item.get("path") or "")
+            try:
+                item["removable"] = (
+                    bool(item.get("installed"))
+                    and bool(installed_path)
+                    and Path(installed_path).resolve().is_relative_to(asset_root)
+                )
+            except (OSError, RuntimeError):
+                item["removable"] = False
+            category = item.get("category")
+            if category == "tts_voice":
+                voice_id = str(item.get("id") or "").rsplit(".", 1)[-1]
+                item["in_use"] = active_engine == "piper" and voice_id == active_voice
+            elif category == "stt":
+                item["in_use"] = bool(item.get("model_id")) and item.get("model_id") == active_stt_model
+            else:
+                item["in_use"] = False
+        return snapshot
+
+    def _build_rows(self, snapshot: list[dict]) -> None:
         for row in self._rows.values():
             row.setParent(None)
             row.deleteLater()
         self._rows.clear()
-        snapshot = self.manager.snapshot()
         for item in snapshot:
             row = ComponentRow(item, self._handle)
             self._rows[item["id"]] = row
@@ -276,10 +308,11 @@ class DownloadsView(QWidget):
             row.setVisible(self._filter == "all" or row.category == self._filter)
 
     def refresh(self) -> None:
+        snapshot = self._view_snapshot()
         if not self._rows:
-            self._build_rows()
+            self._build_rows(snapshot)
         self._path_label.setText(str(self.manager.assets_dir))
-        for item in self.manager.snapshot():
+        for item in snapshot:
             row = self._rows.get(item["id"])
             if row is not None:
                 row.update_item(item)

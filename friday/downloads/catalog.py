@@ -129,30 +129,48 @@ def _voice(voice_id: str, name: str, language: str, description: str, size_mb: f
     """One Piper voice: the .onnx model plus its .onnx.json config."""
     parts = _voice_path(voice_id)
     onnx = f"{voice_id}.onnx"
+    official_model = f"{HF_VOICES}/{parts}/{onnx}"
+    official_config = f"{HF_VOICES}/{parts}/{onnx}.json"
+    huff_model = f"{HF_COMPAT_MIRROR}/rhasspy/piper-voices/resolve/main/{parts}/{onnx}"
+    huff_config = f"{HF_COMPAT_MIRROR}/rhasspy/piper-voices/resolve/main/{parts}/{onnx}.json"
+    hf_mirror_model = f"{HF_MIRROR}/rhasspy/piper-voices/resolve/main/{parts}/{onnx}"
+    hf_mirror_config = f"{HF_MIRROR}/rhasspy/piper-voices/resolve/main/{parts}/{onnx}.json"
+
+    if voice_id == "fa_IR-amir-medium":
+        # Upstream voices.json: 63,221,984 bytes. The HF file page publishes
+        # this SHA-256; the mirror claims byte-identical upstream checksums.
+        model_file = DownloadFile(
+            url=huff_model,
+            filename=onnx,
+            size=63_221_984,
+            sha256="fb815380d969ea372b0b21b0de14421f58fe481047e153e69685d079b6e1a9d1",
+            mirrors=(hf_mirror_model, official_model),
+        )
+        config_file = DownloadFile(
+            url=huff_config,
+            filename=f"{onnx}.json",
+            size=6_067,
+            mirrors=(hf_mirror_config, official_config),
+        )
+    else:
+        model_file = DownloadFile(
+            url=official_model,
+            filename=onnx,
+            mirrors=(hf_mirror_model, huff_model),
+        )
+        config_file = DownloadFile(
+            url=official_config,
+            filename=f"{onnx}.json",
+            mirrors=(hf_mirror_config, huff_config),
+        )
+
     return Component(
         id=f"tts.voice.{voice_id}",
         name=name,
         description=description,
         category="tts_voice",
         language=language,
-        files=(
-            DownloadFile(
-                url=f"{HF_VOICES}/{parts}/{onnx}",
-                filename=onnx,
-                mirrors=(
-                    f"{HF_MIRROR}/rhasspy/piper-voices/resolve/main/{parts}/{onnx}",
-                    f"{HF_COMPAT_MIRROR}/rhasspy/piper-voices/resolve/main/{parts}/{onnx}",
-                ),
-            ),
-            DownloadFile(
-                url=f"{HF_VOICES}/{parts}/{onnx}.json",
-                filename=f"{onnx}.json",
-                mirrors=(
-                    f"{HF_MIRROR}/rhasspy/piper-voices/resolve/main/{parts}/{onnx}.json",
-                    f"{HF_COMPAT_MIRROR}/rhasspy/piper-voices/resolve/main/{parts}/{onnx}.json",
-                ),
-            ),
-        ),
+        files=(model_file, config_file),
         install_subdir="tts",
         kind="files",
         approx_size_mb=size_mb,
@@ -239,6 +257,42 @@ COMPONENTS: tuple[Component, ...] = (
         "More accurate multilingual speech recognition, but slower and more memory-intensive.",
         "Multilingual",
         484,
+    ),
+    # ---------------------------------------------------------- wake features
+    # openWakeWord 0.6+ no longer bundles model files in its PyPI package.
+    # Friday's custom .onnx wake-word classifier needs these two ONNX feature
+    # extractors to turn microphone audio into the classifier's 1x16x96 input.
+    Component(
+        id="wake.features",
+        name="OpenWakeWord ONNX feature models",
+        description=(
+            "Required audio feature models for imported custom ONNX wake-word "
+            "models such as Friday.onnx. Download once; about 2.4 MB total."
+        ),
+        category="wake",
+        language="Engine",
+        files=(
+            DownloadFile(
+                url="https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/melspectrogram.onnx",
+                filename="melspectrogram.onnx",
+                size=1_087_958,
+            ),
+            DownloadFile(
+                url="https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/embedding_model.onnx",
+                filename="embedding_model.onnx",
+                size=1_326_578,
+            ),
+        ),
+        install_subdir="wakeword/features",
+        kind="files",
+        approx_size_mb=2.4,
+        license_note=(
+            "The upstream license for the shared openWakeWord feature ONNX files is not "
+            "explicitly clarified. Check the upstream license and issue tracker before "
+            "redistribution or commercial use."
+        ),
+        homepage="https://github.com/dscripka/openWakeWord/releases/tag/v0.5.1",
+        marker="embedding_model.onnx",
     ),
     # ------------------------------------------------------------------ TTS
     Component(

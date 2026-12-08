@@ -54,8 +54,9 @@ class SettingsDialogTests(unittest.TestCase):
         for stem in ("fa_IR-amir-medium", "en_US-lessac-medium"):
             (self.assets / "tts" / f"{stem}.onnx").write_bytes(b"model")
             (self.assets / "tts" / f"{stem}.onnx.json").write_text("{}", encoding="utf-8")
-        (self.assets / "wake" / "models").mkdir(parents=True)
-        (self.assets / "wake" / "models" / "alexa_v0.1.onnx").write_bytes(b"model")
+        # Friday discovers user wake-word models directly under Assets/wakeword.
+        (self.assets / "wakeword").mkdir(parents=True)
+        (self.assets / "wakeword" / "alexa_v0.1.onnx").write_bytes(b"model")
         self.settings = Settings(self.root / "settings.json")
         self.settings.set("paths.assets_dir", str(self.assets))
         self.settings.set("speech.stt_model_id", "small.en")
@@ -116,17 +117,19 @@ class DownloadsViewTests(unittest.TestCase):
         self.settings = Settings(self.root / "settings.json")
         self.settings.set("paths.assets_dir", str(self.assets))
         self.settings.set("tts.piper_voice", "fa_IR-amir-medium")
+        self.settings.set("tts.engine", "piper")
         self.components = [
             Component(
                 id=f"tts.voice.{stem}",
                 name=stem,
                 description="unit test",
                 category="tts_voice",
-                files=(DownloadFile(url="https://example.invalid/x", filename=f"{stem}.onnx"),),
+                files=(
+                    DownloadFile(url="https://example.invalid/model", filename=f"{stem}.onnx"),
+                    DownloadFile(url="https://example.invalid/config", filename=f"{stem}.onnx.json"),
+                ),
                 install_subdir="tts",
                 marker=f"{stem}.onnx",
-                markers=(f"{stem}.onnx", f"{stem}.onnx.json"),
-                owned_files=(f"{stem}.onnx", f"{stem}.onnx.json"),
             )
             for stem in ("fa_IR-amir-medium", "en_US-lessac-medium")
         ]
@@ -145,6 +148,7 @@ class DownloadsViewTests(unittest.TestCase):
         other = view._rows["tts.voice.en_US-lessac-medium"]
         self.assertEqual(active._primary.text(), "In use")
         self.assertTrue(active._select.isHidden())
+        self.assertTrue(active._remove.isHidden())
         self.assertEqual(other._primary.text(), "Installed")
         self.assertFalse(other._select.isHidden())
         manager.shutdown()

@@ -269,10 +269,9 @@ class CatalogTests(unittest.TestCase):
         ids = [component.id for component in COMPONENTS]
         self.assertEqual(len(ids), len(set(ids)))
 
-    def test_microphone_catalog_only_offers_english_whisper_models(self) -> None:
-        models = [component for component in COMPONENTS if component.category == "stt"]
-        self.assertTrue(models)
-        self.assertTrue(all((component.model_id or "").endswith(".en") for component in models))
+    def test_microphone_catalog_offers_english_and_multilingual_whisper_models(self) -> None:
+        models = {component.model_id for component in COMPONENTS if component.category == "stt"}
+        self.assertEqual(models, {"tiny.en", "base.en", "small.en", "tiny", "base", "small"})
 
     def test_every_download_url_is_https(self) -> None:
         for component in COMPONENTS:
@@ -291,11 +290,15 @@ class CatalogTests(unittest.TestCase):
                 for url in file.mirrors:
                     self.assertTrue(url.startswith("https://"), (component.id, url))
 
-    def test_no_component_ships_a_wake_model(self) -> None:
-        # There is no verified Friday wake-word model, so none may be advertised.
-        for component in COMPONENTS:
-            self.assertNotIn(".onnx", " ".join(f.filename for f in component.files).lower()
-                             if component.category == "wake" else "")
+    def test_wake_component_downloads_only_openwakeword_feature_assets(self) -> None:
+        # Feature-extraction assets are required by the ONNX engine; they are not
+        # a Friday keyword classifier. The classifier remains user-imported.
+        wake_components = [component for component in COMPONENTS if component.category == "wake"]
+        self.assertEqual(len(wake_components), 1)
+        self.assertEqual(wake_components[0].id, "wake.features")
+        filenames = {file.filename for file in wake_components[0].files}
+        self.assertEqual(filenames, {"melspectrogram.onnx", "embedding_model.onnx"})
+        self.assertNotIn("Friday.onnx", filenames)
 
     def test_human_size(self) -> None:
         self.assertEqual(human_size(0), "unknown")

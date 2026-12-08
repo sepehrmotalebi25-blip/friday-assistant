@@ -81,6 +81,10 @@ class AssistantTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.settings = Settings(Path(self.tmp.name) / "settings.json")
+        # Keep tests isolated from real user-installed models under LocalAppData.
+        self.assets = Path(self.tmp.name) / "Assets"
+        self.assets.mkdir()
+        self.settings.set("paths.assets_dir", str(self.assets))
         self.settings.set("tts.speak_replies", True)
         self.speech = FakeSpeech()
         self.router = FakeRouter()
@@ -204,15 +208,16 @@ class AssistantTests(unittest.TestCase):
         self.assertFalse(any(role == "you" for role, _text in self.messages))
         self.assertTrue(any("spoken English" in line for line in self.speech.spoken))
 
-    def test_microphone_rejects_multilingual_whisper_checkpoint(self) -> None:
+    def test_multilingual_whisper_checkpoint_uses_auto_language_detection(self) -> None:
         model_dir = Path(self.tmp.name) / "faster-whisper-base"
         model_dir.mkdir()
         with mock.patch(
             "friday.assistant.discovery.pick_whisper_model",
             return_value=("base", model_dir, ""),
         ):
-            self.assertIsNone(self.assistant._ensure_transcriber())
-        self.assertIn("not an English-only model", self.assistant.last_error)
+            transcriber = self.assistant._ensure_transcriber()
+        self.assertIsNotNone(transcriber)
+        self.assertEqual(transcriber.language, "auto")
 
 
     def test_start_listening_pauses_wake_before_opening_recorder(self) -> None:
@@ -270,7 +275,13 @@ class AssistantTests(unittest.TestCase):
         )
 
     def test_wake_word_reports_missing_model(self) -> None:
-        ok, message = self.assistant.enable_wake_word()
+        # Do not let real models in the developer's global Assets folder
+        # influence this test. The test specifically covers an empty model list.
+        with mock.patch(
+            "friday.speech.wake.discovery.discover_wake_models",
+            return_value={},
+        ):
+            ok, message = self.assistant.enable_wake_word()
         self.assertFalse(ok)
         self.assertIn("wake", message.lower())
 

@@ -204,6 +204,44 @@ def _asset_stt_dir(settings) -> Path | None:
         return None
 
 
+def find_openwakeword_feature_dir(settings=None) -> Path | None:
+    """Find both ONNX feature models in Friday assets or the active package.
+
+    Prefer assets downloaded by Friday. If they are absent, reuse the feature
+    files installed with openWakeWord (including PyInstaller-collected package
+    resources). A directory is valid only when both required files exist.
+    """
+    roots: list[Path] = []
+    if settings is not None:
+        try:
+            roots.append(settings.assets_dir() / "wakeword" / "features")
+        except Exception:  # pragma: no cover - settings may be unavailable
+            pass
+
+    # PyInstaller keeps collected package data under _MEIPASS, even when
+    # Python modules live inside its PYZ archive.
+    frozen_root = getattr(sys, "_MEIPASS", None)
+    if frozen_root:
+        roots.append(Path(frozen_root) / "openwakeword" / "resources" / "models")
+
+    try:
+        import openwakeword
+        package_file = getattr(openwakeword, "__file__", None)
+        if package_file:
+            roots.append(Path(package_file).resolve().parent / "resources" / "models")
+    except Exception:  # pragma: no cover - engine availability is checked separately
+        pass
+
+    required = ("melspectrogram.onnx", "embedding_model.onnx")
+    for folder in roots:
+        try:
+            if all((folder / name).is_file() for name in required):
+                return folder.resolve()
+        except OSError:
+            continue
+    return None
+
+
 def discover_wake_models(settings) -> dict[str, Path]:
     """Wake-word ``.onnx`` models available to the engine."""
     roots: list[Path] = []
