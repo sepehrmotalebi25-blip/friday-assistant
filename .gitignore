@@ -64,6 +64,7 @@ dist/
 !build/
 build/*
 !build/friday.spec
+!build/build_exe.bat
 
 # Local patch backups and accidental CMD redirection artifacts
 *.before_*.bak

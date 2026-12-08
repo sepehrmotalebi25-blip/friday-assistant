@@ -24,7 +24,7 @@ FRIDAY-New/
 ├─ README.md                this file
 ├─ TROUBLESHOOTING.md       problems and fixes
 ├─ THIRD-PARTY-LICENSES.md  licences of everything used
-├─ friday/                  the application (v1.0.4 Linux-inspired HUD refresh)
+├─ friday/                  the application (v1.0.6 release candidate)
 │  ├─ app.py                bootstrap: single instance, DPI, services, event loop
 │  ├─ assistant.py          hearing → thinking → acting → speaking
 │  ├─ intents.py            English/Persian command parser

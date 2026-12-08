@@ -3,7 +3,7 @@
 ; Installs per user by default, so no administrator prompt is needed.
 
 #define MyAppName "F.R.I.D.A.Y."
-#define MyAppVersion "1.0.5"
+#define MyAppVersion "1.0.6"
 #define MyAppPublisher "Friday"
 #define MyAppExeName "Friday.exe"
 
